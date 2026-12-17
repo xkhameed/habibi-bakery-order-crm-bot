@@ -119,7 +119,7 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
     }
 
     /** number null — karta raqami kutilmoqda, aks holda — karta egasining ismi. */
-    private record AwaitCard(String number) implements Pending {
+    private record AwaitCard(int slot, String number) implements Pending {
     }
 
     private record AwaitBroadcast() implements Pending {
@@ -768,30 +768,41 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
 
     /** messageId berilsa, mavjud statistika xabari joyida yangilanadi («🔄 Yangilash»). */
     /** «📊 Statistika»: qisqa ko'rinish va davr tugmalari. */
+    /** Oylik / barça vaqt statistikasi va baholar — faqat asosiy va super admin. Oddiy admin faqat bugungini köradi. */
+    private boolean seesFullStats(Long chatId) {
+        return settings.canManageAdmins(chatId);
+    }
+
     private void sendStats(Long chatId, Integer messageId) {
+        boolean full = seesFullStats(chatId);
         java.time.ZonedDateTime now = java.time.ZonedDateTime.now(props.zone());
         StatsRange today = statsRange("D", 0);
-        StatsRange month = statsRange("M", 0);
         OrderStats.Report d = orders.report(today.from(), today.to());
-        OrderStats.Report m = orders.report(month.from(), month.to());
-        String text = "📊 <b>Statistika</b> · " + OrderMessages.date(now.toLocalDate())
+        StringBuilder text = new StringBuilder("📊 <b>Statistika</b> · " + OrderMessages.date(now.toLocalDate())
                 + String.format(", %02d:%02d", now.getHour(), now.getMinute()) + "\n\n"
                 + "📅 <b>Bugun</b>\n"
                 + "   🧾 Buyurtmalar: <b>" + d.total() + " ta</b>\n"
                 + "   💰 Bugungi jami tuşum: <b>" + Money.format(d.paid()) + "</b>\n"
-                + pendingLine(d)
-                + "\n🗓 <b>" + OrderMessages.month(now.getMonthValue()) + " oyi</b>\n"
-                + "   🧾 Buyurtmalar: <b>" + m.total() + " ta</b>\n"
-                + "   💰 Oylik jami tuşum: <b>" + Money.format(m.paid()) + "</b>\n"
-                + pendingLine(m)
-                + "\n⏳ Hozir faol buyurtmalar: <b>" + orders.activeOrders().size() + " ta</b>\n\n"
-                + "<i>Tuşum — tölovi tasdiqlangan buyurtmalar summasi.</i>\nBatafsil köriş uçun davrni tanlang 👇";
-        show(chatId, messageId, text, kb(
-                row(inline("📅 Bugungi statistika", "stx:D:0")),
-                row(inline("🗓 Oylik statistika", "stx:M:0")),
-                row(inline("📈 Barça vaqt", "stx:A:0")),
-                row(inline("⭐ Baholar va izohlar", "rtg:menu")),
-                row(inline("🔄 Yangilaş", "stats"), inline("✅ Tayyor", "done"))));
+                + pendingLine(d));
+        if (full) {
+            StatsRange month = statsRange("M", 0);
+            OrderStats.Report m = orders.report(month.from(), month.to());
+            text.append("\n🗓 <b>").append(OrderMessages.month(now.getMonthValue())).append(" oyi</b>\n")
+                    .append("   🧾 Buyurtmalar: <b>").append(m.total()).append(" ta</b>\n")
+                    .append("   💰 Oylik jami tuşum: <b>").append(Money.format(m.paid())).append("</b>\n")
+                    .append(pendingLine(m));
+        }
+        text.append("\n⏳ Hozir faol buyurtmalar: <b>").append(orders.activeOrders().size()).append(" ta</b>\n\n")
+                .append("<i>Tuşum — tölovi tasdiqlangan buyurtmalar summasi.</i>\nBatafsil köriş uçun davrni tanlang 👇");
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        rows.add(row(inline("📅 Bugungi statistika", "stx:D:0")));
+        if (full) {
+            rows.add(row(inline("🗓 Oylik statistika", "stx:M:0")));
+            rows.add(row(inline("📈 Barça vaqt", "stx:A:0")));
+            rows.add(row(inline("⭐ Baholar va izohlar", "rtg:menu")));
+        }
+        rows.add(row(inline("🔄 Yangilaş", "stats"), inline("✅ Tayyor", "done")));
+        show(chatId, messageId, text.toString(), kb(rows.toArray(InlineKeyboardRow[]::new)));
     }
 
     /** Chek tasdiqlanmagan (lekin bekor qilinmagan) buyurtmalar summasi — bo'lsa. */
@@ -1789,6 +1800,7 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
         }
         int[] pos = menu.positionInCategory(p.getId());
         sb.append("\n↕️ Kategoriyadagi örni: <b>").append(pos[0]).append(" / ").append(pos[1]).append("</b>");
+        sb.append("\n📌 Doim birinçi: ").append(p.isPinned() ? "<b>ha</b> (kategoriyada eng tepada)" : "yöq");
         sb.append("\n🔢 Donada sotiladi: ").append(p.isPerPiece() ? "<b>ha</b> (narx yonida «/ dona»)" : "yöq");
         sb.append("\n📷 Rasm: ").append(p.getPhotoFileId() == null ? "yöq" : "bor")
                 .append("\n").append(p.isAvailable() ? "✅ Sotuvda" : "⛔ Tugagan")
@@ -1799,7 +1811,8 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                         MenuService.isCakeCategory(p.getCategory()) || p.getVariants().size() > 1
                                 ? row(inline("📏 Ölçamlar", "pe:sizes:" + p.getId()), inline("📂 Kategoriyasi", "pe:move:" + p.getId()))
                                 : row(inline("📂 Kategoriyasi", "pe:move:" + p.getId())),
-                        row(inline(p.isPerPiece() ? "🔢 Donada: ha → yöq qiliş" : "🔢 Donada sotiladi", "pe:piece:" + p.getId())),
+                        row(inline(p.isPerPiece() ? "🔢 Donada: ha → yöq qiliş" : "🔢 Donada sotiladi", "pe:piece:" + p.getId()),
+                                inline(p.isPinned() ? "📌 Birinçilikdan oliş" : "📌 Doim birinçi", "pe:pin:" + p.getId())),
                         row(inline("⬆️ Yuqoriga", "pe:up:" + p.getId()), inline("⬇️ Pastga", "pe:down:" + p.getId())),
                         row(inline("🗑 Öçiriş", "pe:del:" + p.getId())),
                         row(inline("‹ Orqaga", "cat:edit:" + p.getCategory().getId()), inline("✅ Tayyor", "done"))));
@@ -1929,19 +1942,30 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
         var shop = settings.shop();
         boolean paused = settings.isPaused();
         boolean openNow = shop.isOpen(java.time.LocalTime.now(props.zone()));
-        String card = shop.cardNumber() == null || shop.cardNumber().isBlank() ? "<i>kiritilmagan</i>"
-                : "<code>" + esc(shop.cardNumber()) + "</code>" + (shop.cardHolder() == null || shop.cardHolder().isBlank() ? "" : " · " + esc(shop.cardHolder()));
+        String card = cardLine(shop.cardNumber(), shop.cardHolder());
+        boolean hasCard2 = shop.card2Number() != null && !shop.card2Number().isBlank();
         String text = "⚙️ <b>Sozlamalar</b>\n\n"
                 + (paused ? "⏸ <b>Buyurtmalar töxtatilgan</b> — mijozlar buyurtma bera olmaydi\n"
                           : "🟢 Buyurtmalar qabul qilinmoqda\n")
                 + "🕐 Ish vaqti: <b>" + shop.opens() + "–" + shop.closes() + "</b>" + (openNow ? " (hozir oçiq)" : " (hozir yopiq)") + "\n"
-                + "💳 Karta: " + card + "\n"
+                + "💳 1-karta: " + card + "\n"
+                + "💳 2-karta: " + cardLine(shop.card2Number(), shop.card2Holder()) + "\n"
                 + "👩‍🍳 Adminlar: <b>" + settings.adminChats().size() + " ta</b>";
-        show(chatId, messageId, text, kb(
-                row(paused ? inline("▶️ Buyurtmalarni qayta yoqiş", "st:resume") : inline("⏸ Buyurtmalarni töxtatiş", "st:pause")),
-                row(inline("🕐 Ish vaqti", "st:hours"), inline("💳 Tölov kartasi", "st:card")),
-                row(inline("🖼 Bosh rasm", "st:banner"), inline("👩‍🍳 Adminlar", "st:admins")),
-                row(inline("✅ Tayyor", "done"))));
+        List<InlineKeyboardRow> rows = new ArrayList<>();
+        rows.add(row(paused ? inline("▶️ Buyurtmalarni qayta yoqiş", "st:resume") : inline("⏸ Buyurtmalarni töxtatiş", "st:pause")));
+        rows.add(row(inline("🕐 Ish vaqti", "st:hours")));
+        rows.add(row(inline("💳 1-karta", "st:card"), inline(hasCard2 ? "💳 2-karta" : "➕ 2-karta qöşiş", "st:card2")));
+        if (hasCard2) {
+            rows.add(row(inline("🗑 2-kartani öçiriş", "st:card2rm")));
+        }
+        rows.add(row(inline("🖼 Bosh rasm", "st:banner"), inline("👩‍🍳 Adminlar", "st:admins")));
+        rows.add(row(inline("✅ Tayyor", "done")));
+        show(chatId, messageId, text, kb(rows.toArray(InlineKeyboardRow[]::new)));
+    }
+
+    private static String cardLine(String number, String holder) {
+        return number == null || number.isBlank() ? "<i>kiritilmagan</i>"
+                : "<code>" + esc(number) + "</code>" + (holder == null || holder.isBlank() ? "" : " · " + esc(holder));
     }
 
     private void sendAdmins(Long chatId, Integer messageId) {
@@ -2394,7 +2418,7 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                     reply(chatId, "Karta raqami 16 ta raqamdan iborat bölişi kerak, masalan: <code>8600 1234 5678 9012</code>", cancelKeyboard());
                     return true;
                 }
-                pending.put(chatId, new AwaitCard(number));
+                pending.put(chatId, new AwaitCard(c.slot(), number));
                 reply(chatId, "💳 <code>" + number + "</code>\n\nEndi karta egasining ismini yozing (mijozlar köradi), masalan: "
                         + "<code>Xamidov Otabek</code>", cancelKeyboard());
                 return true;
@@ -2405,9 +2429,9 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                 return true;
             }
             pending.remove(chatId);
-            settings.setCard(c.number(), holder);
-            reply(chatId, "✅ Tölov kartasi saqlandi:\n<code>" + c.number() + "</code>\n" + esc(holder)
-                            + "\n\nEndi yangi buyurtmalarda mijozlarga şu karta körsatiladi.",
+            settings.setCard(c.slot(), c.number(), holder);
+            reply(chatId, "✅ " + c.slot() + "-karta saqlandi:\n<code>" + c.number() + "</code>\n" + esc(holder)
+                            + "\n\nEndi yangi buyurtmalarda mijozlarga barça kiritilgan kartalar körsatiladi.",
                     kb(row(inline("‹ Sozlamalar", "st:menu"), inline("✅ Tayyor", "done"))));
             return true;
         }
@@ -2577,6 +2601,11 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                         kb(row(inline("‹ Orqaga", "pe:card:" + id), inline("✖️ Bekor qiliş", "cancel"))));
             }
             case "pe:price" -> { answer(cq, null); onProductPicked(chatId, messageId, "price", id); }
+            case "pe:pin" -> {
+                boolean on = menu.togglePinned(id);
+                answer(cq, on ? "📌 Endi kategoriyada doim birinçi turadi" : "📌 Endi narxiga qarab öz joyida turadi");
+                sendProductCard(chatId, messageId, id);
+            }
             case "pe:piece" -> {
                 boolean on = menu.togglePerPiece(id);
                 answer(cq, on ? "🔢 Endi narx yonida «/ dona» körinadi" : "🔢 «/ dona» olib taşlandi");
@@ -2669,8 +2698,19 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
             }
             case "st:card" -> {
                 answer(cq, null);
-                pending.put(chatId, new AwaitCard(null));
-                show(chatId, messageId, "💳 Yangi karta raqamini yozing (16 ta raqam):", kb(row(inline("‹ Sozlamalar", "st:menu"), inline("✖️ Bekor qiliş", "cancel"))));
+                pending.put(chatId, new AwaitCard(1, null));
+                show(chatId, messageId, "💳 <b>1-karta</b> raqamini yozing (16 ta raqam):", kb(row(inline("‹ Sozlamalar", "st:menu"), inline("✖️ Bekor qiliş", "cancel"))));
+            }
+            case "st:card2" -> {
+                answer(cq, null);
+                pending.put(chatId, new AwaitCard(2, null));
+                show(chatId, messageId, "💳 <b>2-karta</b> raqamini yozing (16 ta raqam):", kb(row(inline("‹ Sozlamalar", "st:menu"), inline("✖️ Bekor qiliş", "cancel"))));
+            }
+            case "st:card2rm" -> {
+                answer(cq, "2-karta öçirildi");
+                pending.remove(chatId);
+                settings.removeCard2();
+                sendSettings(chatId, messageId);
             }
             case "st:banner" -> { answer(cq, null); sendBannerMenu(chatId, messageId); }
             case "st:admins" -> { answer(cq, null); pending.remove(chatId); sendAdmins(chatId, messageId); }
@@ -2891,10 +2931,18 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                     sendCustomersCsv(chatId);
                 }
                 case "stx" -> {
+                    if (!p[1].equals("D") && !seesFullStats(chatId)) {
+                        answer(cq, "Oylik statistika faqat asosiy va super admin uçun");
+                        return;
+                    }
                     answer(cq, null);
                     sendStatsPeriod(chatId, messageId, p[1], Integer.parseInt(p[2]));
                 }
                 case "rtg" -> {
+                    if (!seesFullStats(chatId)) {
+                        answer(cq, "Baholar faqat asosiy va super admin uçun");
+                        return;
+                    }
                     if (p[1].equals("excel")) {
                         answer(cq, "📥 Fayl tayyorlanmoqda...");
                         sendRatingsCsv(chatId);
@@ -2904,6 +2952,10 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                     }
                 }
                 case "stxf" -> {
+                    if (!p[1].equals("D") && !seesFullStats(chatId)) {
+                        answer(cq, "Oylik statistika faqat asosiy va super admin uçun");
+                        return;
+                    }
                     answer(cq, "📥 Fayl tayyorlanmoqda...");
                     sendStatsCsv(chatId, p[1], Integer.parseInt(p[2]));
                 }

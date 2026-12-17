@@ -20,6 +20,8 @@ public class SettingsService {
 
     static final String CARD_NUMBER = "pay.card_number";
     static final String CARD_HOLDER = "pay.card_holder";
+    static final String CARD2_NUMBER = "pay.card2_number";
+    static final String CARD2_HOLDER = "pay.card2_holder";
     static final String OPEN = "shop.open";
     static final String CLOSE = "shop.close";
     static final String PAUSED = "shop.paused";
@@ -54,15 +56,29 @@ public class SettingsService {
         return new AppProperties.Shop(s.name(), s.phone(),
                 get(CARD_NUMBER).orElse(s.cardNumber()), get(CARD_HOLDER).orElse(s.cardHolder()),
                 s.timeSlots(), s.daysAhead(), s.telegram(), s.instagram(), s.groupUrl(),
-                get(OPEN).orElse(s.openTime()), get(CLOSE).orElse(s.closeTime()));
+                get(OPEN).orElse(s.openTime()), get(CLOSE).orElse(s.closeTime()),
+                get(CARD2_NUMBER).orElse(null), get(CARD2_HOLDER).orElse(null));
     }
 
     // ---- to'lov kartasi ----
 
     @Transactional
     public void setCard(String number, String holder) {
-        put(CARD_NUMBER, number);
-        put(CARD_HOLDER, holder);
+        setCard(1, number, holder);
+    }
+
+    /** slot 1 — asosiy karta, slot 2 — ikkinçi karta. */
+    @Transactional
+    public void setCard(int slot, String number, String holder) {
+        put(slot == 2 ? CARD2_NUMBER : CARD_NUMBER, number);
+        put(slot == 2 ? CARD2_HOLDER : CARD_HOLDER, holder);
+    }
+
+    /** Ikkinçi kartani öçiradi. */
+    @Transactional
+    public void removeCard2() {
+        put(CARD2_NUMBER, null);
+        put(CARD2_HOLDER, null);
     }
 
     /** "8600123412341234" / "8600 1234 1234 1234" → "8600 1234 1234 1234"; noto'g'ri bo'lsa null. */

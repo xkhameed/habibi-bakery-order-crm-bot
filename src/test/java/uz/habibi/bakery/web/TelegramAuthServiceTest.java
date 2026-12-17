@@ -24,7 +24,7 @@ class TelegramAuthServiceTest {
     private TelegramAuthService service(boolean devMode) {
         var props = new AppProperties("Asia/Tashkent", devMode,
                 new AppProperties.Bot(TOKEN, "bot", 0L, ""),
-                new AppProperties.Shop("Habibi", "", "", "", List.of(), 7, null, null, null, null, null));
+                new AppProperties.Shop("Habibi", "", "", "", List.of(), 7, null, null, null, null, null, null, null));
         return new TelegramAuthService(props, JsonMapper.builder().build());
     }
 
@@ -69,9 +69,19 @@ class TelegramAuthServiceTest {
         assertThat(service(true).authenticate("").id()).isEqualTo(1L);
     }
 
+    @Test
+    void shopListsBothCardsWhenSecondCardSet() {
+        var one = new AppProperties.Shop("Habibi", "", "8600 1111 2222 3333", "A", List.of(), 7, null, null, null, null, null, null, null);
+        var two = new AppProperties.Shop("Habibi", "", "8600 1111 2222 3333", "A", List.of(), 7, null, null, null, null, null, "9860 4444 5555 6666", "B");
+        assertThat(one.cards()).hasSize(1);
+        assertThat(two.cards()).hasSize(2);
+        assertThat(two.cards().get(1).number()).isEqualTo("9860 4444 5555 6666");
+        assertThat(two.cards().get(1).holder()).isEqualTo("B");
+    }
+
     @org.junit.jupiter.api.Test
     void workingHoursDefaultTo11to23() {
-        var shop = new AppProperties.Shop("Habibi", "", "", "", List.of(), 7, null, null, null, null, null);
+        var shop = new AppProperties.Shop("Habibi", "", "", "", List.of(), 7, null, null, null, null, null, null, null);
         org.assertj.core.api.Assertions.assertThat(shop.isOpen(java.time.LocalTime.of(10, 59))).isFalse();
         org.assertj.core.api.Assertions.assertThat(shop.isOpen(java.time.LocalTime.of(11, 0))).isTrue();
         org.assertj.core.api.Assertions.assertThat(shop.isOpen(java.time.LocalTime.of(22, 59))).isTrue();

@@ -35,6 +35,48 @@ public class BotNotifier {
     private final OrderService orders;
     private final uz.habibi.bakery.service.SettingsService settings;
 
+    /** Naqd buyurtma xabaridagi «Bekor qiliş · 4:55» tugmasi — har 5 soniyada yangilanadi. */
+    private record Countdown(Long chatId, Integer messageId, java.time.Instant deadline, uz.habibi.bakery.i18n.Lang lang) {
+    }
+
+    private final java.util.Map<Long, Countdown> countdowns = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 5_000, initialDelay = 5_000)
+    public void tickCountdowns() {
+        java.time.Instant now = java.time.Instant.now();
+        for (var e : countdowns.entrySet()) {
+            Countdown c = e.getValue();
+            boolean stillOpen;
+            try {
+                stillOpen = now.isBefore(c.deadline()) && orders.details(e.getKey()).customerCanCancel(now);
+            } catch (RuntimeException ex) {
+                stillOpen = false;
+            }
+            if (!stillOpen) {
+                stopCountdown(e.getKey());
+                continue;
+            }
+            editCancelButton(c, OrderMessages.cancelKeyboard(e.getKey(), c.lang(), java.time.Duration.between(now, c.deadline())));
+        }
+    }
+
+    /** Sanoqni töxtatib, tugmani olib taşlaydi (vaqt tugadi yoki buyurtma bekor qilindi/qabul qilindi). */
+    private void stopCountdown(Long orderId) {
+        Countdown c = countdowns.remove(orderId);
+        if (c != null) {
+            editCancelButton(c, null);
+        }
+    }
+
+    private void editCancelButton(Countdown c, org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup markup) {
+        try {
+            client.execute(org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup.builder()
+                    .chatId(c.chatId()).messageId(c.messageId()).replyMarkup(markup).build());
+        } catch (TelegramApiException ex) {
+            log.debug("Bekor qiliş tugmasini yangilab bölmadi: {}", ex.getMessage());
+        }
+    }
+
     public BotNotifier(TelegramClient client, AppProperties props, OrderService orders,
                        uz.habibi.bakery.service.SettingsService settings) {
         this.settings = settings;
@@ -50,9 +92,17 @@ public class BotNotifier {
         AppProperties.Shop shop = settings.shop();
         switch (event.kind()) {
             case CREATED -> {
-                // Buyurtma adminlarga darhol boradi; karta bo'lsa chek keyin alohida keladi
-                send(o.customerTelegramId(), OrderMessages.customerCreated(o, shop), null);
-                sendAdminCard(o);
+                // Karta — adminlarga darhol (chek keyin alohida keladi).
+                // Naqd — admin 5 daqiqadan keyin oladi (releaseDue → RELEASED); şu vaqtda mijoz bekor qila oladi, tugmada ortga sanoq
+                boolean cancellable = o.customerCanCancel(java.time.Instant.now());
+                Message m = send(o.customerTelegramId(), OrderMessages.customerCreated(o, shop),
+                        cancellable ? OrderMessages.cancelKeyboard(o) : null);
+                if (cancellable && m != null) {
+                    countdowns.put(o.id(), new Countdown(o.customerTelegramId(), m.getMessageId(), o.cancelDeadline(), o.customerLanguage()));
+                }
+                if (o.adminNotified()) {
+                    sendAdminCard(o);
+                }
             }
             case RECEIPT_HELD -> send(o.customerTelegramId(), I18n.t(o.customerLanguage(), "bot.receipt_received"),
                     OrderMessages.afterReceiptKeyboard(o));
@@ -60,8 +110,15 @@ public class BotNotifier {
                 java.util.Map<Long, Integer> cards = sendAdminCard(o);
                 sendReceiptToAdmin(o, event, cards);
             }
-            case CUSTOMER_CANCELLED -> send(o.customerTelegramId(),
-                    I18n.t(o.customerLanguage(), "bot.order_cancelled_by_you", o.id()), null);
+            case CUSTOMER_CANCELLED -> {
+                stopCountdown(o.id());
+                send(o.customerTelegramId(), I18n.t(o.customerLanguage(), "bot.order_cancelled_by_you", o.id()), null);
+                if (o.adminNotified()) {   // odatda admin hali körmagan böladi — unda xabar kerak emas
+                    updateAdminCard(o);
+                    notifyAdmins("❌ <b>#" + o.id() + "</b> — mijoz naqd buyurtmani <b>bekor qildi</b>.\n"
+                            + "👤 " + OrderMessages.esc(o.customerName()) + ", " + OrderMessages.esc(o.phone()), o);
+                }
+            }
             case EXPIRED -> {
                 send(o.customerTelegramId(), I18n.t(o.customerLanguage(), "bot.order_expired", o.id()), null);
                 updateAdminCard(o);

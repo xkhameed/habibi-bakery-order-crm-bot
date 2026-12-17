@@ -107,7 +107,8 @@ public class OrderService {
         order.setPaymentMethod(req.paymentMethod());
         order.setPaymentStatus(req.paymentMethod() == PaymentMethod.CASH
                 ? PaymentStatus.PAY_ON_DELIVERY : PaymentStatus.AWAITING_RECEIPT);
-        order.setAdminNotified(true);   // buyurtma adminga darhol boradi (chek keyin alohida keladi)
+        // karta — adminga darhol (chek keyin alohida keladi); naqd — 5 daqiqadan keyin (mijoz bu vaqtda bekor qila oladi)
+        order.setAdminNotified(req.paymentMethod() != PaymentMethod.CASH);
 
         OrderDetails details = OrderDetails.of(orders.save(order));
         events.publishEvent(OrderEvent.of(OrderEvent.Kind.CREATED, details));
@@ -329,13 +330,18 @@ public class OrderService {
         return details;
     }
 
-    /** Har 15 soniyada: eski tartibda ushlab turilgan buyurtmalar (chek kelgan yoki naqd) qolgan bo'lsa — adminga yuboradi. */
+    /**
+     * Har 15 soniyada: naqd buyurtma 5 daqiqa ötib, mijoz bekor qilmagan bölsa — adminga yuboriladi.
+     * (Eski tartibda uşlab turilgan, çeki kelgan buyurtmalar ham darhol yuboriladi.)
+     */
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 15_000, initialDelay = 15_000)
     @Transactional
     public void releaseDue() {
-        for (Order o : orders.findAllByAdminNotifiedFalseAndPaymentStatusInAndStatusNotAndCreatedAtBefore(
-                EnumSet.of(PaymentStatus.RECEIPT_SENT, PaymentStatus.PAY_ON_DELIVERY), OrderStatus.CANCELLED,
-                Instant.now())) {
+        java.util.List<Order> due = new java.util.ArrayList<>(orders.findAllByAdminNotifiedFalseAndPaymentStatusInAndStatusNotAndCreatedAtBefore(
+                EnumSet.of(PaymentStatus.RECEIPT_SENT), OrderStatus.CANCELLED, Instant.now()));
+        due.addAll(orders.findAllByAdminNotifiedFalseAndPaymentStatusInAndStatusNotAndCreatedAtBefore(
+                EnumSet.of(PaymentStatus.PAY_ON_DELIVERY), OrderStatus.CANCELLED, Instant.now().minus(Order.CANCEL_WINDOW)));
+        for (Order o : due) {
             String fileId = o.getHeldReceiptFileId();
             byte[] image = o.getHeldReceiptImage() == null ? null : java.util.Base64.getDecoder().decode(o.getHeldReceiptImage());
             o.setAdminNotified(true);
@@ -474,12 +480,28 @@ public class OrderService {
     }
 
     /**
-     * Mijoz o'zi bekor qila olmaydi (buyurtma adminga darhol boradi) — bekor qilish faqat biz bilan bog'lanib.
-     * Eski xabarlardagi «Bekor qilish» tugmasi bosilsa shu xato chiqadi.
+     * Mijoz faqat NAQD buyurtmani, admin qabul qilgunça va 5 daqiqa içida bekor qila oladi.
+     * Karta buyurtmasini bekor qiliş — faqat biz bilan boğlanib.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public OrderDetails cancelByCustomer(long telegramId, Long orderId) {
-        throw new BusinessException("err.cancel_expired");
+        Order order = orders.findWithItemsById(orderId)
+                .filter(o -> o.getCustomer().getTelegramId() == telegramId)
+                .orElseThrow(() -> new BusinessException("err.cancel_not_allowed"));
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessException("err.cancel_already");
+        }
+        // faqat naqd buyurtmani, admin qabul qilgunça va 5 daqiqa içida
+        if (order.getPaymentMethod() != PaymentMethod.CASH) {
+            throw new BusinessException("err.cancel_expired");
+        }
+        if (order.getStatus() != OrderStatus.NEW || !Instant.now().isBefore(order.cancelDeadline())) {
+            throw new BusinessException("err.cancel_time_over");
+        }
+        order.setStatus(OrderStatus.CANCELLED);
+        OrderDetails details = OrderDetails.of(order);
+        events.publishEvent(OrderEvent.of(OrderEvent.Kind.CUSTOMER_CANCELLED, details));
+        return details;
     }
 
     /** Admin tugmasi bosilganda chaqiriladi. */

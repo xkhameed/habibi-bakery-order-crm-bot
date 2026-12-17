@@ -1008,22 +1008,25 @@
     const p = order.payment;
     const step = (n, html) => `<div class="ok-step"><span class="num">${n}</span><span>${html}</span></div>`;
     if (p) {
+      const cards = p.cards && p.cards.length ? p.cards : (p.cardNumber ? [{ number: p.cardNumber, holder: p.cardHolder }] : []);
+      const many = cards.length > 1;
       $('#payment-box').innerHTML = `
         <div class="pay-box">
-          ${p.cardNumber ? `
-          <div class="wallet-card">
-            <small>${t('app.card_for_payment')}</small>
-            <div class="card-number">${esc(p.cardNumber)}</div>
-            <div class="line"><span>${esc(p.cardHolder || '')}</span><button class="copy" id="btn-copy">${t('app.copy')}</button></div>
-          </div>` : ''}
+          ${cards.map((c, i) => `
+          <div class="wallet-card"${i ? ' style="margin-top:10px"' : ''}>
+            <small>${t('app.card_for_payment')}${many ? ` ${i + 1}` : ''}</small>
+            <div class="card-number">${esc(c.number)}</div>
+            <div class="line"><span>${esc(c.holder || '')}</span><button class="copy" data-card="${i}">${t('app.copy')}</button></div>
+          </div>`).join('')}
           <div class="ok-steps">
-            ${step(1, t(p.cardNumber ? 'app.step.transfer' : 'app.step.transfer_operator', money(p.amount)))}
+            ${step(1, t(!cards.length ? 'app.step.transfer_operator' : many ? 'app.step.transfer_any' : 'app.step.transfer', money(p.amount)))}
             ${step(2, t('app.step.receipt'))}
             ${step(3, t('app.step.confirm'))}
           </div>
           ${uploadBlock(order.id)}
         </div>`;
-      $('#btn-copy')?.addEventListener('click', () => copyText(p.cardNumber.replace(/\s/g, ''), t('app.copied')));
+      $('#payment-box').querySelectorAll('[data-card]').forEach(b => b.addEventListener('click',
+        () => copyText(cards[+b.dataset.card].number.replace(/\s/g, ''), t('app.copied'))));
     } else {
       $('#payment-box').innerHTML = `<div class="pay-box"><div class="ok-steps">
         ${step(1, t('app.step.cash_confirm'))}

@@ -57,7 +57,8 @@ public record OrderDetails(
 
     /** Mijoz hozir o'zi bekor qila oladimi: 5 daqiqa o'tmagan, admin hali bilmaydi, chek yuborilmagan. */
     public boolean customerCanCancel(Instant now) {
-        return status == OrderStatus.NEW && !adminNotified && paymentStatus == PaymentStatus.AWAITING_RECEIPT
+        // faqat naqd buyurtma, admin hali qabul qilmagan va 5 daqiqa ötmagan
+        return status == OrderStatus.NEW && paymentMethod == uz.habibi.bakery.domain.PaymentMethod.CASH
                 && now.isBefore(cancelDeadline());
     }
 

@@ -53,6 +53,14 @@ class OrderServiceTest {
                 type == DeliveryType.DELIVERY ? 41.3111 : null, type == DeliveryType.DELIVERY ? 69.2797 : null, TOMORROW, "13:00–15:00", pay, null, null, null);
     }
 
+    /** Naqd buyurtmalarning 5 daqiqasi ötgandek qilib, adminga yuboradi. */
+    private void releaseCash(Long... ids) {
+        for (Long id : ids) {
+            jdbc.update("update orders set created_at = created_at - interval '6' minute where id = ?", id);
+        }
+        orders.releaseDue();
+    }
+
     private long variantId(String product, String variant) {
         return menu.menu().categories().stream().flatMap(c -> c.products().stream())
                 .filter(p -> p.name().equals(product)).findFirst().orElseThrow()
@@ -155,6 +163,19 @@ class OrderServiceTest {
     }
 
     @Test
+    void pinnedProductAlwaysFirstInCategory() {
+        Long id = menu.allProducts().stream().filter(p -> p.getName().equals("Chocoboom")).findFirst().orElseThrow().getId();
+        menu.togglePinned(id);
+        try {
+            var desserts = menu.menu().categories().stream()
+                    .filter(c -> c.products().stream().anyMatch(p -> p.id().equals(id))).findFirst().orElseThrow();
+            assertThat(desserts.products().get(0).id()).isEqualTo(id);
+        } finally {
+            menu.togglePinned(id);
+        }
+    }
+
+    @Test
     void soldOutProductCannotBeOrdered() {
         long v = variantId("Olçali desert", null);
         Long productId = menu.menu().categories().stream().flatMap(c -> c.products().stream())
@@ -215,7 +236,13 @@ class OrderServiceTest {
         assertThat(r.paymentStatus()).isEqualTo(PaymentStatus.RECEIPT_SENT);
         assertThat(orders.uncheckedReceipts()).extracting(OrderDetails::id).contains(card.id());
 
+        // naqd — 5 daqiqa admin körmaydi (mijoz bekor qila oladi), keyin avtomatik boradi
         OrderDetails cash = orders.create(USER, request(DeliveryType.DELIVERY, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 1)));
+        assertThat(cash.adminNotified()).isFalse();
+        assertThat(visibleToAdmin(cash.id())).isFalse();
+        orders.releaseDue();
+        assertThat(visibleToAdmin(cash.id())).isFalse();
+        releaseCash(cash.id());
         assertThat(visibleToAdmin(cash.id())).isTrue();
         jdbc.update("update orders set status = 'CANCELLED' where id in (?, ?)", card.id(), cash.id());
     }
@@ -689,7 +716,7 @@ class OrderServiceTest {
     }
 
     @Test
-    void customerCannotCancelOrder() {
+    void customerCannotCancelCardOrder() {
         long v = variantId("Chocoboom", null);
         TelegramUser u = new TelegramUser(558L, "Bekor", null, null);
         OrderDetails a = orders.create(u, request(DeliveryType.DELIVERY, PaymentMethod.CARD_TRANSFER, new CreateOrderRequest.Item(v, 1)));
@@ -700,12 +727,38 @@ class OrderServiceTest {
     }
 
     @Test
+    void customerCanCancelCashOrderWithin5Minutes() {
+        long v = variantId("Chocoboom", null);
+        TelegramUser u = new TelegramUser(559L, "Naqd", null, null);
+        OrderDetails a = orders.create(u, request(DeliveryType.DELIVERY, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 1)));
+        assertThat(a.customerCanCancel(java.time.Instant.now())).isTrue();
+        assertThatThrownBy(() -> orders.cancelByCustomer(999L, a.id())).isInstanceOf(BusinessException.class);
+        orders.cancelByCustomer(u.id(), a.id());
+        assertThat(statusOf(a.id())).isEqualTo("CANCELLED");
+        assertThatThrownBy(() -> orders.cancelByCustomer(u.id(), a.id())).hasMessageContaining("allaqaçon");
+    }
+
+    @Test
+    void cashOrderCannotBeCancelledAfter5MinutesOrWhenAccepted() {
+        long v = variantId("Chocoboom", null);
+        TelegramUser u = new TelegramUser(560L, "Kech", null, null);
+        OrderDetails late = orders.create(u, request(DeliveryType.DELIVERY, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 1)));
+        jdbc.update("update orders set created_at = created_at - interval '6' minute where id = ?", late.id());
+        assertThatThrownBy(() -> orders.cancelByCustomer(u.id(), late.id())).hasMessageContaining("5 daqiqa");
+        OrderDetails accepted = orders.create(u, request(DeliveryType.DELIVERY, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 1)));
+        orders.apply(accepted.id(), AdminAction.ACCEPT);
+        assertThatThrownBy(() -> orders.cancelByCustomer(u.id(), accepted.id())).hasMessageContaining("qabul qilingan");
+        jdbc.update("update orders set status = 'CANCELLED' where id in (?, ?)", late.id(), accepted.id());
+    }
+
+    @Test
     void statsCountCancelledSeparately() {
         long v = variantId("Chocoboom", null);
         TelegramUser u = new TelegramUser(557L, "Stat", null, null);
         OrderStats before = orders.stats();
         OrderDetails kept = orders.create(u, request(DeliveryType.PICKUP, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 2)));
         OrderDetails cancelled = orders.create(u, request(DeliveryType.PICKUP, PaymentMethod.CASH, new CreateOrderRequest.Item(v, 5)));
+        releaseCash(kept.id(), cancelled.id());
         orders.apply(cancelled.id(), AdminAction.REJECT);
 
         OrderStats after = orders.stats();

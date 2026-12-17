@@ -34,6 +34,8 @@ public class Product {
     private java.time.Instant createdAt;
     /** Donada sotiladi — narx yonida «/ dona». */
     private boolean perPiece;
+    /** Doim birinçi — kategoriyada har doim eng tepada turadi. */
+    private boolean pinned;
 
     @OneToMany(mappedBy = "product")
     @OrderBy("sortOrder")
@@ -70,6 +72,8 @@ public class Product {
     public java.time.Instant getCreatedAt() { return createdAt; }
     public boolean isPerPiece() { return perPiece; }
     public void setPerPiece(boolean perPiece) { this.perPiece = perPiece; }
+    public boolean isPinned() { return pinned; }
+    public void setPinned(boolean pinned) { this.pinned = pinned; }
     public void setCreatedAt(java.time.Instant createdAt) { this.createdAt = createdAt; }
     public void setArchived(boolean archived) { this.archived = archived; }
     public void setCategory(Category category) { this.category = category; }

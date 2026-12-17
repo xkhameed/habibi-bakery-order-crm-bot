@@ -213,12 +213,19 @@ final class OrderMessages {
         Lang lang = o.customerLanguage();
         String sum = I18n.t(lang, "pay.sum", Money.format(o.itemsTotal(), lang));
         StringBuilder sb = new StringBuilder();
-        if (shop.cardNumber() == null || shop.cardNumber().isBlank()) {
+        var cards = shop.cards();
+        if (cards.isEmpty()) {
             sb.append(I18n.t(lang, "pay.card_by_operator")).append('\n');
         } else {
-            sb.append(I18n.t(lang, "pay.card_title")).append("\n<code>").append(esc(shop.cardNumber())).append("</code>\n");
-            if (shop.cardHolder() != null && !shop.cardHolder().isBlank()) {
-                sb.append(esc(shop.cardHolder())).append('\n');
+            sb.append(I18n.t(lang, cards.size() > 1 ? "pay.cards_title" : "pay.card_title")).append('\n');
+            for (var c : cards) {
+                sb.append("<code>").append(esc(c.number())).append("</code>\n");
+                if (c.holder() != null && !c.holder().isBlank()) {
+                    sb.append(esc(c.holder())).append('\n');
+                }
+                if (cards.size() > 1) {
+                    sb.append('\n');
+                }
             }
         }
         sb.append(sum).append("\n\n").append(I18n.t(lang, "pay.send_receipt"));
@@ -308,10 +315,16 @@ final class OrderMessages {
                 .build();
     }
 
-    /** Buyurtma xabari ostida: 5 daqiqa ichida bekor qilish tugmasi. */
+    /** Buyurtma xabari ostida: 5 daqiqa ichida bekor qilish tugmasi (qolgan vaqt bilan). */
     static InlineKeyboardMarkup cancelKeyboard(OrderDetails o) {
+        return cancelKeyboard(o.id(), o.customerLanguage(), java.time.Duration.between(java.time.Instant.now(), o.cancelDeadline()));
+    }
+
+    static InlineKeyboardMarkup cancelKeyboard(Long orderId, uz.habibi.bakery.i18n.Lang lang, java.time.Duration left) {
+        long sec = Math.max(0, (left.toMillis() + 999) / 1000);
+        String time = (sec / 60) + ":" + String.format("%02d", sec % 60);
         return InlineKeyboardMarkup.builder()
-                .keyboardRow(row(cb(I18n.t(o.customerLanguage(), "bot.btn.cancel_order"), "ccl:" + o.id())))
+                .keyboardRow(row(cb(I18n.t(lang, "bot.btn.cancel_order_left", time), "ccl:" + orderId)))
                 .build();
     }
 

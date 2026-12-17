@@ -198,10 +198,11 @@ public class ApiController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    public record PaymentInfo(String cardNumber, String cardHolder, long amount) {
+    /** cardNumber/cardHolder — birinçi karta (eski Mini App uçun); cards — barça kartalar. */
+    public record PaymentInfo(String cardNumber, String cardHolder, long amount, List<AppProperties.Shop.Card> cards) {
     }
 
-    /** cancelUntil — endi doim null (mijoz o'zi bekor qila olmaydi); eski Mini App bilan moslik uchun qoldirilgan. */
+    /** cancelUntil — naqd buyurtmani bekor qiliş muddati (5 daqiqa), boşqa hollarda null. */
     public record CreatedOrder(Long id, long total, PaymentMethod paymentMethod, PaymentInfo payment, Long cancelUntil) {
     }
 
@@ -222,8 +223,9 @@ public class ApiController {
         }
         OrderDetails order = orderService.create(user, request);
         PaymentInfo payment = order.paymentMethod() == PaymentMethod.CASH ? null
-                : new PaymentInfo(settings.shop().cardNumber(), settings.shop().cardHolder(), order.itemsTotal());
-        return new CreatedOrder(order.id(), order.itemsTotal(), order.paymentMethod(), payment, null);
+                : new PaymentInfo(shop.cardNumber(), shop.cardHolder(), order.itemsTotal(), shop.cards());
+        Long cancelUntil = order.customerCanCancel(java.time.Instant.now()) ? order.cancelDeadline().toEpochMilli() : null;
+        return new CreatedOrder(order.id(), order.itemsTotal(), order.paymentMethod(), payment, cancelUntil);
     }
 
     public record ReceiptResult(Long orderId, String paymentStatus, String paymentLabel) {
@@ -249,7 +251,7 @@ public class ApiController {
                 I18n.t(Lang.fromCode(lang), "payment." + o.paymentStatus().name()));
     }
 
-    /** Eski Mini App uchun: mijoz o'zi bekor qila olmaydi — doim err.cancel_expired. */
+    /** Mijoz naqd buyurtmani 5 daqiqa içida bekor qiladi. */
     @PostMapping("/orders/{id}/cancel")
     public Map<String, Object> cancel(@RequestHeader(value = INIT_DATA_HEADER, required = false) String initData,
                                       @PathVariable Long id) {

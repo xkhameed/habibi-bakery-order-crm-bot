@@ -125,8 +125,9 @@ public class MenuService {
         java.util.Map<Long, RatingService.Stat> rated = ratingService.stats();
         // o'chirilgan mahsulotlar va yashirilgan/o'chirilgan kategoriyalar mahsulotlari mijozlarga ko'rinmaydi
         all = all.stream().filter(p -> !p.isArchived() && p.getCategory().isActive() && !p.getCategory().isDeleted())
-                // yangi mahsulot (5 kun) kategoriyada birinchi, qolganlari eng qimmatidan arzoniga
-                .sorted(java.util.Comparator.<Product>comparingInt(p -> isNew(p.getCreatedAt()) ? 0 : 1)
+                // 📌 doim birinçi, keyin yangi mahsulot (5 kun), qolganlari eng qimmatidan arzoniga
+                .sorted(java.util.Comparator.<Product>comparingInt(p -> p.isPinned() ? 0 : 1)
+                        .thenComparingInt(p -> isNew(p.getCreatedAt()) ? 0 : 1)
                         .thenComparing(p -> isNew(p.getCreatedAt()) ? p.getCreatedAt() : java.time.Instant.EPOCH,
                                 java.util.Comparator.reverseOrder())
                         .thenComparing(MenuService::topPrice, java.util.Comparator.reverseOrder())
@@ -283,6 +284,14 @@ public class MenuService {
         // yangi kategoriya menyuda birinchi turadi
         int sort = categories.findAll().stream().mapToInt(Category::getSortOrder).min().orElse(1) - 1;
         return categories.save(new Category(n, emoji, sort)).getId();
+    }
+
+    /** «📌 Doim birinçi» belgisini yoqish/o'chirish. Yangi holatni qaytaradi. */
+    @Transactional
+    public boolean togglePinned(Long productId) {
+        Product p = products.findById(productId).orElseThrow(() -> new BusinessException("Mahsulot topilmadi"));
+        p.setPinned(!p.isPinned());
+        return p.isPinned();
     }
 
     /** «Donada sotiladi» belgisini yoqish/o'chirish. Yangi holatni qaytaradi. */
