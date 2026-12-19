@@ -50,7 +50,7 @@ class OrderServiceTest {
     private CreateOrderRequest request(DeliveryType type, PaymentMethod pay, CreateOrderRequest.Item... items) {
         return new CreateOrderRequest(List.of(items), "Ali", "+998 90 123 45 67", type,
                 type == DeliveryType.DELIVERY ? "Chilonzor 9" : null,
-                type == DeliveryType.DELIVERY ? 41.3111 : null, type == DeliveryType.DELIVERY ? 69.2797 : null, TOMORROW, "13:00–15:00", pay, null, null, null);
+                type == DeliveryType.DELIVERY ? 41.3111 : null, type == DeliveryType.DELIVERY ? 69.2797 : null, null, null, pay, null, null);
     }
 
     /** Naqd buyurtmalarning 5 daqiqasi ötgandek qilib, adminga yuboradi. */
@@ -127,16 +127,16 @@ class OrderServiceTest {
     void deliveryRequiresAddressAndValidSlot() {
         long v = variantId("Chocoboom", null);
         var noAddress = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.DELIVERY, " ", null, null, TOMORROW, "13:00–15:00", PaymentMethod.CASH, null, null, null);
+                DeliveryType.DELIVERY, " ", null, null, null, null, PaymentMethod.CASH, null, null);
         assertThatThrownBy(() -> orders.create(USER, noAddress)).hasMessageContaining("xaritadan");
 
         // Faqat ko'cha nomi / izoh bilan (xaritasiz) qabul qilinmaydi
         var onlyText = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.DELIVERY, "Chilonzor 9", null, null, null, null, PaymentMethod.CARD_TRANSFER, "Eşik oldida", null, null);
+                DeliveryType.DELIVERY, "Chilonzor 9", null, null, null, null, PaymentMethod.CARD_TRANSFER, "Eşik oldida", null);
         assertThatThrownBy(() -> orders.create(USER, onlyText)).hasMessageContaining("xaritadan");
 
         var badSlot = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.PICKUP, null, null, null, TOMORROW, "03:00–04:00", PaymentMethod.CASH, null, null, null);
+                DeliveryType.PICKUP, null, null, null, TOMORROW, "03:00–04:00", PaymentMethod.CASH, null, null);
         assertThatThrownBy(() -> orders.create(USER, badSlot)).hasMessageContaining("Vaqt");
     }
 
@@ -144,7 +144,7 @@ class OrderServiceTest {
     void deliveryWithMapPointOnlyIsAccepted() {
         long v = variantId("Chocoboom", null);
         var req = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.DELIVERY, "", 41.3111, 69.2797, TOMORROW, "13:00–15:00", PaymentMethod.CASH, null, null, null);
+                DeliveryType.DELIVERY, "", 41.3111, 69.2797, null, null, PaymentMethod.CASH, null, null);
         OrderDetails o = orders.create(USER, req);
         assertThat(o.hasLocation()).isTrue();
         assertThat(o.address()).isEqualTo("Xaritada belgilangan joy");
@@ -156,7 +156,7 @@ class OrderServiceTest {
     void pickupIgnoresLocation() {
         long v = variantId("Chocoboom", null);
         var req = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.PICKUP, "Chilonzor", 41.3, 69.2, TOMORROW, "13:00–15:00", PaymentMethod.CASH, null, null, null);
+                DeliveryType.PICKUP, "Chilonzor", 41.3, 69.2, null, null, PaymentMethod.CASH, null, null);
         OrderDetails o = orders.create(USER, req);
         assertThat(o.hasLocation()).isFalse();
         assertThat(o.address()).isNull();
@@ -331,7 +331,7 @@ class OrderServiceTest {
         long v = variantId("Chocoboom", null);
         TelegramUser u = new TelegramUser(561L, "Qidir", null, null);
         var req = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Qidir", "+998 93 777 11 22",
-                DeliveryType.DELIVERY, "Chilonzor", 41.3, 69.2, null, null, PaymentMethod.CARD_TRANSFER, null, null, null);
+                DeliveryType.DELIVERY, "Chilonzor", 41.3, 69.2, null, null, PaymentMethod.CARD_TRANSFER, null, null);
         OrderDetails o = orders.create(u, req);
         orders.attachReceiptToOrder(u.id(), o.id(), "chek");
         assertThat(orders.search("#" + o.id())).extracting(OrderDetails::id).containsExactly(o.id());
@@ -795,7 +795,7 @@ class OrderServiceTest {
     void orderRemembersLanguageAndRussianNames() {
         long v = variantId("Dubai torti", "Çorak");
         var req = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Иван", "+998901234567",
-                DeliveryType.PICKUP, null, null, null, TOMORROW, "13:00–15:00", PaymentMethod.CASH, null, "ru", null);
+                DeliveryType.PICKUP, null, null, null, null, null, PaymentMethod.CASH, null, "ru");
         OrderDetails o = orders.create(new TelegramUser(560L, "Иван", null, null), req);
         assertThat(o.customerLanguage()).isEqualTo(uz.habibi.bakery.i18n.Lang.RU);
         assertThat(o.items().getFirst().name(uz.habibi.bakery.i18n.Lang.RU)).isEqualTo("Торт «Дубай»");
@@ -807,7 +807,7 @@ class OrderServiceTest {
     void orderWithoutDateAndTimeIsForToday() {
         long v = variantId("Chocoboom", null);
         var req = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.DELIVERY, null, 41.3111, 69.2797, null, null, PaymentMethod.CARD_TRANSFER, null, null, null);
+                DeliveryType.DELIVERY, null, 41.3111, 69.2797, null, null, PaymentMethod.CARD_TRANSFER, null, null);
         OrderDetails o = orders.create(USER, req);
         assertThat(o.deliveryTime()).isNull();
         assertThat(o.deliveryDate()).isEqualTo(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tashkent")));
@@ -817,7 +817,7 @@ class OrderServiceTest {
     void errorsAreLocalized() {
         long v = variantId("Chocoboom", null);
         var noAddress = new CreateOrderRequest(List.of(new CreateOrderRequest.Item(v, 1)), "Ali", "+998901234567",
-                DeliveryType.DELIVERY, " ", null, null, TOMORROW, "13:00–15:00", PaymentMethod.CASH, null, "ru", null);
+                DeliveryType.DELIVERY, " ", null, null, null, null, PaymentMethod.CASH, null, "ru");
         try {
             orders.create(USER, noAddress);
         } catch (BusinessException e) {

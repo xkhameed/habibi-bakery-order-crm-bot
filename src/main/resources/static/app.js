@@ -26,7 +26,7 @@
     home: 'menu',         // «Asosiy» tab: kirish sahifasi faqat birinchi marta, keyin — mahsulotlar
     history: [],
     scroll: {},           // har bir sahifaning scroll joyi (orqaga qaytganda tiklanadi)
-    checkout: { deliveryType: 'DELIVERY', paymentMethod: 'CARD_TRANSFER', date: null, slot: null, location: null },
+    checkout: { deliveryType: 'DELIVERY', paymentMethod: 'CARD_TRANSFER', date: null, slot: null, readyTime: null, location: null },
     submitting: false,
     lastOrder: null,
     activeCat: null,      // Home: tanlangan kategoriya
@@ -246,7 +246,7 @@
     // Yangi sahifa tepadan, orqaga qaytilganda esa avvalgi joydan ochiladi
     window.scrollTo(0, push ? 0 : (state.scroll[view] || 0));
     if (view === 'cart') renderCart();
-    if (view === 'checkout') renderCheckout();
+    if (view === 'checkout') { renderCheckout(); loadReadyTimes(); }
     if (view === 'orders') renderOrders();
     if (view === 'map') openMap();
     if (view === 'addresses') renderAddresses();
@@ -706,16 +706,6 @@
     return `<div class="closed-banner"><b>${t('app.closed_title')}</b><span>${t('app.closed_text', c.openTime, c.closeTime)}</span></div>`;
   }
 
-  /** Savatda tort bormi — bo'lsa «Tortga yozuv» maydoni chiqadi. */
-  function cartHasCake() {
-    // 🎂 kategoriya (Desertlar: Butun/Yarim/Chorak) — nomi o'zgarsa ham
-    const cakeCats = new Set((state.menu || []).filter((c) => c.emoji === '🎂' || /tort|торт/i.test(c.name)).map((c) => c.id));
-    return state.cart.some(({ variantId }) => {
-      const pid = state.variants.get(variantId)?.product.id;
-      return (state.menu || []).some((c) => cakeCats.has(c.id) && c.products.some((p) => p.id === pid));
-    });
-  }
-
   /** Matnni nusxalash: clipboard bo'lmasa (eski WebView) — yashirin maydon orqali. */
   function copyText(text, okMsg) {
     const fallback = () => {
@@ -897,8 +887,7 @@
     if (!$('#address').value && saved.address) $('#address').value = saved.address;
     if (!c.location && saved.location) c.location = saved.location;
 
-    $('#inscription-block').hidden = !cartHasCake();
-
+    renderReadyTimes();
     renderSavedAddrChips();
     if (state.addresses == null) loadAddresses().then(() => state.view === 'checkout' && renderSavedAddrChips());
 
@@ -927,6 +916,26 @@
         <p class="cs-note">${t('app.cart.delivery_note')}</p>
         <button type="button" class="cs-btn" id="checkout-submit" ${state.submitting ? 'disabled' : ''}>${state.submitting ? t('app.sending') : t('app.place_order')}</button>
       </div>`;
+  }
+
+  /** «Qaçonga tayyor bölsin?» — faqat bugun, hozirdan kamida 1 soat keyin, yopilguncha (server hisoblaydi). */
+  async function loadReadyTimes() {
+    try {
+      state.readyTimes = await api('/api/ready-times');
+    } catch (e) {
+      state.readyTimes = [];
+    }
+    if (state.view === 'checkout') renderReadyTimes();
+  }
+
+  function renderReadyTimes() {
+    const c = state.checkout;
+    const times = state.readyTimes || [];
+    if (c.readyTime && !times.includes(c.readyTime)) c.readyTime = null;   // vaqt ötib ketgan bölsa — «tezroq»
+    $('#ready-times').innerHTML = [
+      `<button type="button" class="ck-time asap${c.readyTime ? '' : ' on'}" data-ready="">${t('app.ck.asap')}</button>`,
+      ...times.map((tm) => `<button type="button" class="ck-time${c.readyTime === tm ? ' on' : ''}" data-ready="${tm}">${tm}</button>`),
+    ].join('');
   }
 
   function formatPhone(raw) {
@@ -966,12 +975,11 @@
       address: delivery ? $('#address').value.trim() : null,
       latitude: delivery && c.location ? c.location.lat : null,
       longitude: delivery && c.location ? c.location.lng : null,
-      deliveryDate: null,     // sana/vaqt hozircha tanlanmaydi
-      deliveryTime: null,
+      deliveryDate: null,     // faqat bugun (server özi qöyadi)
+      deliveryTime: c.readyTime || null,   // tanlanmasa — «iloji boriça tezroq»
       paymentMethod: c.paymentMethod,
       comment: $('#comment').value.trim() || null,
       language: state.lang,
-      inscription: cartHasCake() ? ($('#inscription').value.trim() || null) : null,
     };
     state.submitting = true;
     renderCheckout();
@@ -981,6 +989,7 @@
       state.cart = [];
       saveCart();
       $('#comment').value = '';
+      c.readyTime = null;
       notify('success');
       state.lastOrder = order;
       renderSuccess(order);
@@ -991,6 +1000,7 @@
     } catch (e) {
       toast(e.message);
       notify('error');
+      loadReadyTimes();   // vaqt eskirgan bölishi mumkin — röyxatni yangilaymiz
     } finally {
       state.submitting = false;
       if (state.view === 'checkout') renderCheckout();
@@ -1435,6 +1445,7 @@
         <div class="oc-card">
           <div class="oc-head"><b>${t('app.order_n', o.id)}</b><span class="oc-status ${o.status}">${esc(o.statusLabel)}</span></div>
           <div class="oc-meta">📅 ${esc(fmtDate(at))} · 🕐 ${hm} · ${esc(o.deliveryLabel)}</div>
+          ${o.deliveryTime ? `<div class="oc-meta">${t('app.ready_at', esc(o.deliveryTime))}</div>` : ''}
           <ul class="oc-items">${o.items.map((i) => `<li><span>${esc(i.productName)}${i.variantName ? ' · ' + esc(i.variantName) : ''} <i>× ${i.quantity}</i></span><b>${money(i.total)}</b></li>`).join('')}</ul>
           <dl class="oc-info">
             <dt>${t('app.pay_method')}</dt><dd>${esc(o.methodLabel)}</dd>
@@ -1562,6 +1573,13 @@
     });
 
     $('#cart-back').addEventListener('click', () => { haptic(); state.history.length ? back() : switchTab('menu'); });
+    $('#ready-times').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ready]');
+      if (!b) return;
+      haptic();
+      state.checkout.readyTime = b.dataset.ready || null;
+      renderReadyTimes();
+    });
     $('#cart-summary').addEventListener('click', (e) => {
       if (e.target.closest('#cart-checkout')) { haptic(); go('checkout'); }
     });

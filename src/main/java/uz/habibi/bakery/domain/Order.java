@@ -35,7 +35,6 @@ public class Order {
     private LocalDate deliveryDate;
     private String deliveryTime;
     private String comment;
-    private String inscription;
     private long itemsTotal;
     private Integer adminMessageId;
     private String adminCopies;
@@ -163,8 +162,6 @@ public class Order {
     public void setDeliveryTime(String deliveryTime) { this.deliveryTime = deliveryTime; }
     public String getComment() { return comment; }
     public void setComment(String comment) { this.comment = comment; }
-    public String getInscription() { return inscription; }
-    public void setInscription(String inscription) { this.inscription = inscription; }
     public long getItemsTotal() { return itemsTotal; }
     public Integer getAdminMessageId() { return adminMessageId; }
     public void setAdminMessageId(Integer adminMessageId) { this.adminMessageId = adminMessageId; }

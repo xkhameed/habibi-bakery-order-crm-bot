@@ -71,9 +71,9 @@ final class OrderMessages {
 
     private static String schedule(OrderDetails o, Lang lang) {
         StringBuilder sb = new StringBuilder();
-        if (o.deliveryTime() != null) {
-            sb.append("📅 ").append(when(o, lang)).append('\n');
-        }
+        sb.append(o.deliveryTime() != null
+                ? I18n.t(lang, "order.ready_at", esc(o.deliveryTime()))
+                : I18n.t(lang, "order.asap")).append('\n');
         sb.append(I18n.t(lang, "delivery." + o.deliveryType().name()));
         if (o.deliveryType() == DeliveryType.DELIVERY) {
             sb.append(": ").append(esc(o.address()));
@@ -109,9 +109,6 @@ final class OrderMessages {
         }
         if (o.trackingUrl() != null) {
             sb.append("📍 <a href=\"").append(esc(o.trackingUrl())).append("\">Kuryerni kuzatiş</a>\n");
-        }
-        if (o.inscription() != null) {
-            sb.append("✍️ Tortga yozuv: <b>").append(esc(o.inscription())).append("</b>\n");
         }
         sb.append("\n📌 Holat: <b>").append(o.status().label()).append("</b>");
         String note = deliveryNote(o);
@@ -190,9 +187,6 @@ final class OrderMessages {
         sb.append(items(o, lang));
         sb.append(I18n.t(lang, "order.total", Money.format(o.itemsTotal(), lang))).append('\n');
         sb.append(schedule(o, lang));
-        if (o.inscription() != null) {
-            sb.append(I18n.t(lang, "bot.inscription_line", esc(o.inscription()))).append('\n');
-        }
         if (o.deliveryType() == DeliveryType.DELIVERY) {
             sb.append("<i>").append(I18n.t(lang, "shop.delivery_note")).append("</i>\n");
         }

@@ -1033,7 +1033,7 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
         java.time.format.DateTimeFormatter d = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
         java.time.format.DateTimeFormatter t = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("Buyurtma;Sana;Vaqt;Mijoz;Telefon;Username;Mahsulotlar;Soni (dona);Summa;Tölov usuli;Tölov holati;Holat;Manzil;Tortga yozuv\n");
+        csv.append("Buyurtma;Sana;Vaqt;Mijoz;Telefon;Username;Mahsulotlar;Soni (dona);Summa;Tölov usuli;Tölov holati;Holat;Manzil\n");
         for (OrderDetails o : list) {
             var at = o.createdAt().atZone(props.zone());
             String items = o.items().stream().map(l -> l.productName() + (l.variantName() == null ? "" : " (" + l.variantName() + ")")
@@ -1051,8 +1051,7 @@ public class HabibiBot implements LongPollingSingleThreadUpdateConsumer {
                     .append(csvCell(o.paymentMethod().label())).append(';')
                     .append(csvCell(OrderMessages.receiptState(o))).append(';')
                     .append(csvCell(o.status().label())).append(';')
-                    .append(csvCell(o.address())).append(';')
-                    .append(csvCell(o.inscription())).append('\n');
+                    .append(csvCell(o.address())).append('\n');
         }
         csv.append('\n')
                 .append("JAMI (bekor qilinmagan);;;;;;;;").append(s.revenue()).append(";;;").append(s.total()).append(" ta buyurtma;;\n")

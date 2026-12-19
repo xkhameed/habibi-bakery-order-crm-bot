@@ -31,7 +31,6 @@ public record OrderDetails(
         Instant createdAt,
         List<Line> items,
         boolean adminNotified,
-        String inscription,
         String adminCopies,
         String receiptFileId,
         String trackingUrl,
@@ -116,6 +115,6 @@ public record OrderDetails(
                         .map(i -> new Line(i.getProductId(), i.getProductName(), i.getVariantName(),
                                 i.getProductNameRu(), i.getVariantNameRu(), i.getPrice(), i.getQuantity()))
                         .toList(),
-                o.isAdminNotified(), o.getInscription(), o.getAdminCopies(), o.getReceiptFileId(), o.getTrackingUrl(), o.getDeliveredBy(), o.getNotArrivedAt(), o.getRating(), o.getRatingComment());
+                o.isAdminNotified(), o.getAdminCopies(), o.getReceiptFileId(), o.getTrackingUrl(), o.getDeliveredBy(), o.getNotArrivedAt(), o.getRating(), o.getRatingComment());
     }
 }

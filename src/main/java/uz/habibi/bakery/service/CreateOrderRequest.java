@@ -23,9 +23,7 @@ public record CreateOrderRequest(
         @NotNull(message = "To'lov usulini tanlang") PaymentMethod paymentMethod,
         @Size(max = 500) String comment,
         /** uz | cyr | ru — mijoz tanlagan til */
-        String language,
-        /** Tortga yozuv (ixtiyoriy) */
-        @Size(max = 150) String inscription) {
+        String language) {
 
     public record Item(@NotNull Long variantId, @Min(1) @Max(50) int quantity) {
     }

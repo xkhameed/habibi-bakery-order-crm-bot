@@ -32,14 +32,16 @@ public class OrderService {
     private final ProductVariantRepository variants;
     private final ApplicationEventPublisher events;
     private final AppProperties props;
+    private final SettingsService settings;
 
     public OrderService(OrderRepository orders, CustomerRepository customers, ProductVariantRepository variants,
-                        ApplicationEventPublisher events, AppProperties props) {
+                        ApplicationEventPublisher events, AppProperties props, SettingsService settings) {
         this.orders = orders;
         this.customers = customers;
         this.variants = variants;
         this.events = events;
         this.props = props;
+        this.settings = settings;
     }
 
     @Transactional
@@ -100,10 +102,9 @@ public class OrderService {
                 order.setLocation(req.latitude(), req.longitude());
             }
         }
-        order.setDeliveryDate(req.deliveryDate() != null ? req.deliveryDate() : LocalDate.now(props.zone()));
+        order.setDeliveryDate(LocalDate.now(props.zone()));   // faqat bugun
         order.setDeliveryTime(isBlank(req.deliveryTime()) ? null : req.deliveryTime());
         order.setComment(isBlank(req.comment()) ? null : req.comment().trim());
-        order.setInscription(isBlank(req.inscription()) ? null : req.inscription().trim());
         order.setPaymentMethod(req.paymentMethod());
         order.setPaymentStatus(req.paymentMethod() == PaymentMethod.CASH
                 ? PaymentStatus.PAY_ON_DELIVERY : PaymentStatus.AWAITING_RECEIPT);
@@ -115,19 +116,12 @@ public class OrderService {
         return details;
     }
 
+    /** Tayyor bo'lish vaqti — faqat bugun uchun, ixtiyoriy (tanlanmasa — «iloji boricha tezroq»). */
     private void validateSchedule(CreateOrderRequest req) {
-        if (req.deliveryDate() == null && isBlank(req.deliveryTime())) {
-            return;   // sana/vaqt tanlanmagan — «iloji boricha tezroq»
+        if (isBlank(req.deliveryTime())) {
+            return;
         }
-        if (req.deliveryDate() == null || isBlank(req.deliveryTime())) {
-            throw new BusinessException("err.bad_time");
-        }
-        LocalDate today = LocalDate.now(props.zone());
-        if (req.deliveryDate().isBefore(today)
-                || req.deliveryDate().isAfter(today.plusDays(props.shop().daysAhead()))) {
-            throw new BusinessException("err.bad_date");
-        }
-        if (!props.shop().timeSlots().contains(req.deliveryTime())) {
+        if (!settings.shop().isValidReadyTime(req.deliveryTime(), java.time.LocalTime.now(props.zone()))) {
             throw new BusinessException("err.bad_time");
         }
     }

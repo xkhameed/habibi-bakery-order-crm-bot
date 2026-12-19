@@ -935,3 +935,9 @@ a.menu-row small { color: var(--caramel) !important; }
 .per-unit { font-size: .72em; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
 /* kartochkada «/ dona» narx ostida — «+» tugmasi chiqib ketmasin */
 .d-price .per-unit, .b-price .per-unit { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.1; }
+
+/* «Qaçonga tayyor bölsin?» — bugungi vaqtlar */
+.ck-times { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.ck-time { height: 38px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #EADBCB; background: #fff; font: inherit; font-weight: 700; font-size: 14px; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: border-color .15s, background .15s, color .15s; }
+.ck-time.asap { flex-basis: 100%; }
+.ck-time.on { border-color: #85583A; background: #85583A; color: #fff; }

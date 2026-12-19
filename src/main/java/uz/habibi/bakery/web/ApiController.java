@@ -111,6 +111,12 @@ public class ApiController {
         return user;
     }
 
+    /** Bugun buyurtma tayyor bo'lishi mumkin bo'lgan vaqtlar (Mini App «Qaçonga tayyor bölsin?»). */
+    @GetMapping("/ready-times")
+    public List<String> readyTimes() {
+        return settings.shop().readyTimes(java.time.LocalTime.now(props.zone()));
+    }
+
     @GetMapping("/config")
     public ShopConfig config(@RequestParam(required = false) String lang) {
         var shop = settings.shop();
